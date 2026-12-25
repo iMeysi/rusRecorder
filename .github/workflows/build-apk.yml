@@ -13,6 +13,31 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Locate project folders
+        run: |
+          RUST_DIR=$(find . -maxdepth 4 -type f -name "Cargo.toml" -path "*/rust-core/Cargo.toml" -printf "%h\n" | head -n 1 || true)
+          if [ -z "$RUST_DIR" ]; then
+            ZIP_FILE=$(find . -maxdepth 2 -type f -name "*.zip" | head -n 1 || true)
+            if [ -n "$ZIP_FILE" ]; then
+              echo "Found archive $ZIP_FILE, extracting..."
+              unzip -q "$ZIP_FILE" -d _extracted
+              RUST_DIR=$(find _extracted -maxdepth 4 -type f -name "Cargo.toml" -path "*/rust-core/Cargo.toml" -printf "%h\n" | head -n 1 || true)
+            fi
+          fi
+
+          ANDROID_DIR=$(find . -maxdepth 5 -type f -name "settings.gradle.kts" -path "*/android-app/settings.gradle.kts" -printf "%h\n" | head -n 1 || true)
+
+          if [ -z "$RUST_DIR" ] || [ -z "$ANDROID_DIR" ]; then
+            echo "ERROR: rust-core or android-app not found. Repo contents:"
+            find . -maxdepth 3 -not -path '*/.git/*'
+            exit 1
+          fi
+
+          echo "RUST_DIR=$RUST_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
+          echo "Detected RUST_DIR=$RUST_DIR"
+          echo "Detected ANDROID_DIR=$ANDROID_DIR"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -35,9 +60,13 @@ jobs:
       - name: Build Rust Zero-Copy engine (arm64-v8a)
         run: |
           export ANDROID_NDK_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/ndk/27.2.12479018"
-          cd rust-core
-          cargo ndk -t arm64-v8a -p 28 -o ../android-app/app/src/main/jniLibs build --release
-          ls -lh ../android-app/app/src/main/jniLibs/arm64-v8a/
+          JNILIBS_ABS="$(realpath "$ANDROID_DIR")/app/src/main/jniLibs"
+          mkdir -p "$JNILIBS_ABS"
+          (
+            cd "$RUST_DIR"
+            cargo ndk -t arm64-v8a -p 28 -o "$JNILIBS_ABS" build --release
+          )
+          ls -lh "$JNILIBS_ABS/arm64-v8a/"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -45,11 +74,12 @@ jobs:
           gradle-version: "8.10.2"
 
       - name: Build Release APK (R8 Minified, Ready to Install)
-        working-directory: android-app
-        run: gradle assembleRelease
+        run: |
+          cd "$ANDROID_DIR"
+          gradle assembleRelease
 
       - name: Upload RustRec APK
         uses: actions/upload-artifact@v4
         with:
           name: RustRec-arm64-release-apk
-          path: android-app/app/build/outputs/apk/release/app-release.apk
+          path: "**/app/build/outputs/apk/release/app-release.apk"
