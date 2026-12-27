@@ -1,0 +1,18 @@
+[package]
+name = "rust_screen_recorder"
+version = "0.7.0"
+edition = "2021"
+description = "Ultra-low-overhead Zero-Copy Video + Internal Audio Android recorder in Rust"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# Zero external crates for minimal binary size (~30-40 KB) and minimal RSS memory
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
